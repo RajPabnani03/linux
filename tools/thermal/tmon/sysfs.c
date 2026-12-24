@@ -73,11 +73,15 @@ static int sysfs_get_ulong(char *path, char *filename, unsigned long *p_ulong)
 	return 0;
 }
 
-static int sysfs_get_string(char *path, char *filename, char *str)
+static int sysfs_get_string(char *path, char *filename, char *str, size_t size)
 {
 	FILE *fd;
 	int ret = -1;
 	char filepath[PATH_MAX + 2]; /* NUL and '/' */
+	char fmt[32];
+
+	if (!str || size < 2)
+		return ret;
 
 	snprintf(filepath, sizeof(filepath), "%s/%s", path, filename);
 
@@ -86,7 +90,8 @@ static int sysfs_get_string(char *path, char *filename, char *str)
 		syslog(LOG_ERR, "Err: open %s: %s\n", __func__, filepath);
 		return ret;
 	}
-	ret = fscanf(fd, "%256s", str);
+	snprintf(fmt, sizeof(fmt), "%%%zus", size - 1);
+	ret = fscanf(fd, fmt, str);
 	fclose(fd);
 
 	return ret;
@@ -95,7 +100,7 @@ static int sysfs_get_string(char *path, char *filename, char *str)
 /* get states of the cooling device instance */
 static int probe_cdev(struct cdev_info *cdi, char *path)
 {
-	sysfs_get_string(path, "type", cdi->type);
+	sysfs_get_string(path, "type", cdi->type, sizeof(cdi->type));
 	sysfs_get_ulong(path, "max_state",  &cdi->max_state);
 	sysfs_get_ulong(path, "cur_state", &cdi->cur_state);
 
@@ -129,7 +134,7 @@ static int get_trip_point_data(char *tz_path, int tzid, int tpid)
 		return -EINVAL;
 	/* check trip point type */
 	snprintf(filename, sizeof(filename), "trip_point_%d_type", tpid);
-	sysfs_get_string(tz_path, filename, temp_str);
+	sysfs_get_string(tz_path, filename, temp_str, sizeof(temp_str));
 	trip_type = str_to_trip_type(temp_str);
 	if (trip_type < 0) {
 		syslog(LOG_ERR, "%s:%s no matching type\n", __func__, temp_str);
@@ -301,7 +306,8 @@ static int scan_tzones(void)
 		if (n < 0)
 			syslog(LOG_ERR, "scandir failed in %s",  tz_name);
 		else {
-			sysfs_get_string(tz_name, "type", ptdata.tzi[k].type);
+			sysfs_get_string(tz_name, "type", ptdata.tzi[k].type,
+					 sizeof(ptdata.tzi[k].type));
 			ptdata.tzi[k].instance = i;
 			/* detect trip points and cdev attached to this tzone */
 			j = 0; /* index for cdev */
@@ -363,7 +369,8 @@ static int scan_cdevs(void)
 		if (n < 0)
 			syslog(LOG_ERR, "scandir failed in %s",  cdev_name);
 		else {
-			sysfs_get_string(cdev_name, "type", ptdata.cdi[k].type);
+			sysfs_get_string(cdev_name, "type", ptdata.cdi[k].type,
+					 sizeof(ptdata.cdi[k].type));
 			ptdata.cdi[k].instance = i;
 			if (strstr(ptdata.cdi[k].type, ctrl_cdev)) {
 				ptdata.cdi[k].flag |= CDEV_FLAG_IN_CONTROL;
