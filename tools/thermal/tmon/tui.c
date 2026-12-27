@@ -235,6 +235,8 @@ void show_cooling_device(void)
 			mvwprintw(cooling_device_window, y+2, x-1, " ");
 			if (ptdata.tzi[i].cdev_binding) {
 				cdev_inst = ptdata.cdi[j].instance;
+				if (cdev_inst < 0 || cdev_inst >= MAX_NR_CDEV)
+					continue;
 				unsigned long trip_binding =
 					ptdata.tzi[i].trip_binding[cdev_inst];
 				int k = 0; /* per zone trip point id that

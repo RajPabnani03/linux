@@ -233,7 +233,11 @@ static int find_tzone_cdev(struct dirent *nl, char *tz_name,
 						sizeof("device") - 1);
 			syslog(LOG_DEBUG, "cdev %s linked to %s : %d\n",
 				cdev_name, cdev_name_linked, cdev_id);
-			tzi->cdev_binding |= (1 << cdev_id);
+			if (cdev_id < 0 || cdev_id >= MAX_NR_CDEV) {
+				syslog(LOG_ERR, "Invalid cdev id %d\n", cdev_id);
+				return -EINVAL;
+			}
+			tzi->cdev_binding |= (1UL << cdev_id);
 
 			/* find the trip point in which the cdev is bound to
 			 * in this tzone
