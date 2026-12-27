@@ -455,6 +455,12 @@ int probe_thermal_sysfs(void)
 		return -1;
 	}
 
+	if (ptdata.nr_tz_sensor > MAX_NR_TZONE) {
+		fprintf(stderr, "\nToo many thermal zones (%d, max %d)\n\n",
+			ptdata.nr_tz_sensor, MAX_NR_TZONE);
+		return -1;
+	}
+
 	ptdata.tzi = calloc(ptdata.max_tz_instance+1, sizeof(struct tz_info));
 	if (!ptdata.tzi) {
 		fprintf(stderr, "Err: allocate tz_info\n");
