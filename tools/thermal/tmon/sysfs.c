@@ -161,8 +161,11 @@ static int get_instance_id(char *name, int pos, int skip)
 		++i;
 		syslog(LOG_INFO, "%s:%s:%s:%d", __func__, name, ch, i);
 		ch = strtok(NULL, "_");
-		if (pos == i)
+		if (pos == i) {
+			if (!ch)
+				return -1;
 			return atol(ch + skip);
+		}
 	}
 
 	return -1;
