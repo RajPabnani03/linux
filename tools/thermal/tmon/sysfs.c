@@ -186,7 +186,6 @@ static int find_tzone_tp(char *tz_name, char *d_name, struct tz_info *tzi,
 		if (sysfs_get_ulong(tz_name, d_name, &temp_ulong))
 			return 0;
 		if (temp_ulong < MAX_TEMP_KC) {
-			tzi->nr_trip_pts++;
 			/* found a valid trip point */
 			tp_id = get_instance_id(d_name, 2, 0);
 			syslog(LOG_DEBUG, "tzone %s trip %d temp %lu tpnode %s",
@@ -196,6 +195,7 @@ static int find_tzone_tp(char *tz_name, char *d_name, struct tz_info *tzi,
 					d_name);
 				return -1;
 			}
+			tzi->nr_trip_pts++;
 			get_trip_point_data(tz_name, tz_id, tp_id);
 			tzi->tp[tp_id].temp = temp_ulong;
 		}
