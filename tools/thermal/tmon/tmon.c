@@ -321,6 +321,7 @@ int main(int argc, char **argv)
 	target_tz_index = zone_instance_to_index(target_thermal_zone);
 	if (target_tz_index < 0) {
 		target_thermal_zone = ptdata.tzi[0].instance;
+		target_tz_index = 0;
 		syslog(LOG_ERR, "target zone is not found, default to %d\n",
 			target_thermal_zone);
 	}
