@@ -70,7 +70,7 @@ static int sysfs_get_ulong(char *path, char *filename, unsigned long *p_ulong)
 	ret = fscanf(fd, "%lu", p_ulong);
 	fclose(fd);
 
-	return 0;
+	return ret == 1 ? 0 : -1;
 }
 
 static int sysfs_get_string(char *path, char *filename, char *str, size_t size)
@@ -134,7 +134,8 @@ static int get_trip_point_data(char *tz_path, int tzid, int tpid)
 		return -EINVAL;
 	/* check trip point type */
 	snprintf(filename, sizeof(filename), "trip_point_%d_type", tpid);
-	sysfs_get_string(tz_path, filename, temp_str, sizeof(temp_str));
+	if (sysfs_get_string(tz_path, filename, temp_str, sizeof(temp_str)) != 1)
+		return -ENOENT;
 	trip_type = str_to_trip_type(temp_str);
 	if (trip_type < 0) {
 		syslog(LOG_ERR, "%s:%s no matching type\n", __func__, temp_str);
@@ -179,7 +180,8 @@ static int find_tzone_tp(char *tz_name, char *d_name, struct tz_info *tzi,
 		/* check if trip point temp is non-zero
 		 * ignore 0/invalid trip points
 		 */
-		sysfs_get_ulong(tz_name, d_name, &temp_ulong);
+		if (sysfs_get_ulong(tz_name, d_name, &temp_ulong))
+			return 0;
 		if (temp_ulong < MAX_TEMP_KC) {
 			tzi->nr_trip_pts++;
 			/* found a valid trip point */
