@@ -70,14 +70,18 @@ static int sysfs_get_ulong(char *path, char *filename, unsigned long *p_ulong)
 	ret = fscanf(fd, "%lu", p_ulong);
 	fclose(fd);
 
-	return 0;
+	return ret == 1 ? 0 : -1;
 }
 
-static int sysfs_get_string(char *path, char *filename, char *str)
+static int sysfs_get_string(char *path, char *filename, char *str, size_t size)
 {
 	FILE *fd;
 	int ret = -1;
 	char filepath[PATH_MAX + 2]; /* NUL and '/' */
+	char fmt[32];
+
+	if (!str || size < 2)
+		return ret;
 
 	snprintf(filepath, sizeof(filepath), "%s/%s", path, filename);
 
@@ -86,7 +90,8 @@ static int sysfs_get_string(char *path, char *filename, char *str)
 		syslog(LOG_ERR, "Err: open %s: %s\n", __func__, filepath);
 		return ret;
 	}
-	ret = fscanf(fd, "%256s", str);
+	snprintf(fmt, sizeof(fmt), "%%%zus", size - 1);
+	ret = fscanf(fd, fmt, str);
 	fclose(fd);
 
 	return ret;
@@ -95,7 +100,7 @@ static int sysfs_get_string(char *path, char *filename, char *str)
 /* get states of the cooling device instance */
 static int probe_cdev(struct cdev_info *cdi, char *path)
 {
-	sysfs_get_string(path, "type", cdi->type);
+	sysfs_get_string(path, "type", cdi->type, sizeof(cdi->type));
 	sysfs_get_ulong(path, "max_state",  &cdi->max_state);
 	sysfs_get_ulong(path, "cur_state", &cdi->cur_state);
 
@@ -129,7 +134,8 @@ static int get_trip_point_data(char *tz_path, int tzid, int tpid)
 		return -EINVAL;
 	/* check trip point type */
 	snprintf(filename, sizeof(filename), "trip_point_%d_type", tpid);
-	sysfs_get_string(tz_path, filename, temp_str);
+	if (sysfs_get_string(tz_path, filename, temp_str, sizeof(temp_str)) != 1)
+		return -ENOENT;
 	trip_type = str_to_trip_type(temp_str);
 	if (trip_type < 0) {
 		syslog(LOG_ERR, "%s:%s no matching type\n", __func__, temp_str);
@@ -155,8 +161,11 @@ static int get_instance_id(char *name, int pos, int skip)
 		++i;
 		syslog(LOG_INFO, "%s:%s:%s:%d", __func__, name, ch, i);
 		ch = strtok(NULL, "_");
-		if (pos == i)
+		if (pos == i) {
+			if (!ch)
+				return -1;
 			return atol(ch + skip);
+		}
 	}
 
 	return -1;
@@ -174,9 +183,9 @@ static int find_tzone_tp(char *tz_name, char *d_name, struct tz_info *tzi,
 		/* check if trip point temp is non-zero
 		 * ignore 0/invalid trip points
 		 */
-		sysfs_get_ulong(tz_name, d_name, &temp_ulong);
+		if (sysfs_get_ulong(tz_name, d_name, &temp_ulong))
+			return 0;
 		if (temp_ulong < MAX_TEMP_KC) {
-			tzi->nr_trip_pts++;
 			/* found a valid trip point */
 			tp_id = get_instance_id(d_name, 2, 0);
 			syslog(LOG_DEBUG, "tzone %s trip %d temp %lu tpnode %s",
@@ -186,6 +195,7 @@ static int find_tzone_tp(char *tz_name, char *d_name, struct tz_info *tzi,
 					d_name);
 				return -1;
 			}
+			tzi->nr_trip_pts++;
 			get_trip_point_data(tz_name, tz_id, tp_id);
 			tzi->tp[tp_id].temp = temp_ulong;
 		}
@@ -223,7 +233,11 @@ static int find_tzone_cdev(struct dirent *nl, char *tz_name,
 						sizeof("device") - 1);
 			syslog(LOG_DEBUG, "cdev %s linked to %s : %d\n",
 				cdev_name, cdev_name_linked, cdev_id);
-			tzi->cdev_binding |= (1 << cdev_id);
+			if (cdev_id < 0 || cdev_id >= MAX_NR_CDEV) {
+				syslog(LOG_ERR, "Invalid cdev id %d\n", cdev_id);
+				return -EINVAL;
+			}
+			tzi->cdev_binding |= (1UL << cdev_id);
 
 			/* find the trip point in which the cdev is bound to
 			 * in this tzone
@@ -301,7 +315,8 @@ static int scan_tzones(void)
 		if (n < 0)
 			syslog(LOG_ERR, "scandir failed in %s",  tz_name);
 		else {
-			sysfs_get_string(tz_name, "type", ptdata.tzi[k].type);
+			sysfs_get_string(tz_name, "type", ptdata.tzi[k].type,
+					 sizeof(ptdata.tzi[k].type));
 			ptdata.tzi[k].instance = i;
 			/* detect trip points and cdev attached to this tzone */
 			j = 0; /* index for cdev */
@@ -363,7 +378,8 @@ static int scan_cdevs(void)
 		if (n < 0)
 			syslog(LOG_ERR, "scandir failed in %s",  cdev_name);
 		else {
-			sysfs_get_string(cdev_name, "type", ptdata.cdi[k].type);
+			sysfs_get_string(cdev_name, "type", ptdata.cdi[k].type,
+					 sizeof(ptdata.cdi[k].type));
 			ptdata.cdi[k].instance = i;
 			if (strstr(ptdata.cdi[k].type, ctrl_cdev)) {
 				ptdata.cdi[k].flag |= CDEV_FLAG_IN_CONTROL;
@@ -436,6 +452,12 @@ int probe_thermal_sysfs(void)
 
 	if (!ptdata.nr_tz_sensor) {
 		fprintf(stderr, "\nNo thermal zones found, exit\n\n");
+		return -1;
+	}
+
+	if (ptdata.nr_tz_sensor > MAX_NR_TZONE) {
+		fprintf(stderr, "\nToo many thermal zones (%d, max %d)\n\n",
+			ptdata.nr_tz_sensor, MAX_NR_TZONE);
 		return -1;
 	}
 
