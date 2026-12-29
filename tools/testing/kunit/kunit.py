@@ -8,17 +8,21 @@
 # Author: Brendan Higgins <brendanhiggins@google.com>
 
 import argparse
+import bz2
+import gzip
+import lzma
 import os
 import re
 import shlex
 import sys
 import time
+import zlib
 
 assert sys.version_info >= (3, 7), "Python version is too old"
 
 from dataclasses import dataclass
 from enum import Enum, auto
-from typing import Iterable, List, Optional, Sequence, Tuple
+from typing import Iterable, List, Optional, Sequence, TextIO, Tuple
 
 import kunit_json
 import kunit_junit
@@ -602,13 +606,28 @@ def exec_handler(cli_args: argparse.Namespace) -> None:
 		sys.exit(1)
 
 
+def _read_log(path: str) -> List[str]:
+	log: TextIO
+	try:
+		if path.endswith('.gz'):
+			log = gzip.open(path, 'rt', errors='backslashreplace')
+		elif path.endswith('.bz2'):
+			log = bz2.open(path, 'rt', errors='backslashreplace')
+		elif path.endswith('.xz'):
+			log = lzma.open(path, 'rt', errors='backslashreplace')
+		else:
+			log = open(path, errors='backslashreplace')
+		with log:
+			return log.read().splitlines()
+	except (OSError, EOFError, lzma.LZMAError, zlib.error) as e:
+		sys.exit(f'Could not read {path}: {e}')
+
 def parse_handler(cli_args: argparse.Namespace) -> None:
 	if cli_args.file is None:
 		sys.stdin.reconfigure(errors='backslashreplace')  # type: ignore
 		kunit_output = sys.stdin  # type: Iterable[str]
 	else:
-		with open(cli_args.file, 'r', errors='backslashreplace') as f:
-			kunit_output = f.read().splitlines()
+		kunit_output = _read_log(cli_args.file)
 	# We know nothing about how the result was created!
 	metadata = kunit_json.Metadata()
 	request = KunitParseRequest(raw_output=cli_args.raw_output,
@@ -666,7 +685,7 @@ def main(argv: Sequence[str]) -> None:
 					    'and parses formatted results.')
 	add_parse_opts(parse_parser)
 	parse_parser.add_argument('file',
-				  help='Specifies the file to read results from.',
+				  help='Read results from a plain text, .gz, .bz2 or .xz file.',
 				  type=str, nargs='?', metavar='input_file')
 	add_completion_opts(parse_parser)
 

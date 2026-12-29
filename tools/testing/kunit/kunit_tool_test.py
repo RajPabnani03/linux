@@ -11,9 +11,12 @@ from unittest import mock
 
 import tempfile, shutil # Handling test_tmpdir
 
+import bz2
+import gzip
 import io
 import itertools
 import json
+import lzma
 import os
 import signal
 import subprocess
@@ -755,6 +758,30 @@ class KUnitMainTest(unittest.TestCase):
 		self.linux_source_mock.build_reconfig.return_value = True
 		self.linux_source_mock.build_kernel.return_value = True
 		self.linux_source_mock.run_kernel.return_value = all_passed_log
+
+	def test_parse_compressed_log(self):
+		with open(_test_data_path('test_skip_tests.log'), 'rb') as f:
+			log = f.read()
+		for suffix, compress in [('.gz', gzip.compress), ('.bz2', bz2.compress),
+					 ('.xz', lzma.compress)]:
+			with self.subTest(suffix=suffix):
+				path = os.path.join(test_tmpdir, 'test.log' + suffix)
+				with open(path, 'wb') as f:
+					f.write(compress(log))
+				self.print_mock.reset_mock()
+				kunit.main(['parse', path])
+				self.print_mock.assert_any_call(StrContains('Ran 5 tests: passed: 4, skipped: 1'))
+
+	def test_parse_invalid_compressed_log(self):
+		path = os.path.join(test_tmpdir, 'invalid.log.gz')
+		truncated = gzip.compress(b'KTAP version 1\n1..1\nok 1 test\n')[:-5]
+		for data in [b'not a gzip file', truncated]:
+			with self.subTest(data=data):
+				with open(path, 'wb') as f:
+					f.write(data)
+				with self.assertRaises(SystemExit) as e:
+					kunit.main(['parse', path])
+				self.assertIn(path, str(e.exception))
 
 	def test_config_passes_args_pass(self):
 		kunit.main(['config', '--build_dir=.kunit'])

@@ -142,13 +142,15 @@ a summary. To see the raw test results in TAP format, we can pass the
 
 If we have KUnit results in the raw TAP format, we can parse them and
 print the human-readable summary with the ``parse`` command for
-kunit_tool. This accepts a filename for an argument, or will read from
-standard input.
+kunit_tool. This accepts a filename or reads plain text from standard input.
+Files ending in ``.gz``, ``.bz2`` or ``.xz`` are decompressed automatically.
 
 .. code-block:: bash
 
 	# Reading from a file
 	./tools/testing/kunit/kunit.py parse /var/log/dmesg
+	# Reading a compressed log
+	./tools/testing/kunit/kunit.py parse /var/log/dmesg.1.gz
 	# Reading from stdin
 	dmesg | ./tools/testing/kunit/kunit.py parse
 
