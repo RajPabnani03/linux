@@ -57,6 +57,7 @@ class KunitParseRequest:
 	junit: Optional[str]
 	summary: bool
 	failed: bool
+	skipped: bool
 
 @dataclass
 class KunitExecRequest(KunitParseRequest):
@@ -266,15 +267,15 @@ def parse_tests(request: KunitParseRequest, metadata: kunit_json.Metadata, input
 		return KunitResult(KunitStatus.SUCCESS, parse_time), fake_test
 
 	default_printer = stdout
-	if request.summary or request.failed:
+	if request.summary or request.failed or request.skipped:
 		default_printer = null_printer
 
 	# Actually parse the test results.
 	test = kunit_parser.parse_run_tests(input_data, default_printer)
 	parse_time = time.time() - parse_start
 
-	if request.failed:
-		kunit_parser.print_test(test, request.failed, stdout)
+	if request.failed or request.skipped:
+		kunit_parser.print_test(test, request.failed, request.skipped, stdout)
 	kunit_parser.print_summary_line(test, stdout)
 
 	if request.json:
@@ -498,8 +499,12 @@ def add_parse_opts(parser: argparse.ArgumentParser) -> None:
 				'Does nothing if --raw_output is set.',
 			    action='store_true')
 	parser.add_argument('--failed',
-			    help='Prints only the failed parsed test results and summary line.'
-				'Does nothing if --raw_output is set.',
+			    help='Print failed and crashed tests and the summary line. '
+				'Can be combined with --skipped. Does nothing if --raw_output is set.',
+			    action='store_true')
+	parser.add_argument('--skipped',
+			    help='Print skipped tests, their reasons and the summary line. '
+				'Can be combined with --failed. Does nothing if --raw_output is set.',
 			    action='store_true')
 
 
@@ -539,6 +544,7 @@ def run_handler(cli_args: argparse.Namespace) -> None:
 					junit=cli_args.junit,
 					summary=cli_args.summary,
 					failed=cli_args.failed,
+					skipped=cli_args.skipped,
 					timeout=cli_args.timeout,
 					filter_glob=cli_args.filter_glob,
 					filter=cli_args.filter,
@@ -590,6 +596,7 @@ def exec_handler(cli_args: argparse.Namespace) -> None:
 					junit=cli_args.junit,
 					summary=cli_args.summary,
 					failed=cli_args.failed,
+					skipped=cli_args.skipped,
 					timeout=cli_args.timeout,
 					filter_glob=cli_args.filter_glob,
 					filter=cli_args.filter,
@@ -634,7 +641,8 @@ def parse_handler(cli_args: argparse.Namespace) -> None:
 					json=cli_args.json,
 					junit=cli_args.junit,
 					summary=cli_args.summary,
-					failed=cli_args.failed)
+					failed=cli_args.failed,
+					skipped=cli_args.skipped)
 	result, _ = parse_tests(request, metadata, kunit_output)
 	if result.status != KunitStatus.SUCCESS:
 		sys.exit(1)

@@ -338,6 +338,15 @@ command line arguments:
   tests are not printed, which makes failures easier to spot in a large
   run. Does nothing if ``--raw_output`` is set.
 
+- ``--skipped``: Show skipped tests and their reasons, if provided, along
+  with the summary line. Combine with ``--failed`` to also show failures
+  and crashes. Both options filter only the console output, not the counts,
+  exit status, JSON or JUnit reports. They have no effect on ``--raw_output``.
+
+  .. code-block:: bash
+
+	./tools/testing/kunit/kunit.py parse --skipped .kunit/test.log
+
 - ``--filter``: Specifies filters on test attributes, for example, ``speed!=slow``.
   Multiple filters can be used by wrapping input in quotes and separating filters
   by commas. Example: ``--filter "speed>slow, module=example"``.

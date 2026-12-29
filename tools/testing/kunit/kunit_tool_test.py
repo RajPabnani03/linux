@@ -783,6 +783,37 @@ class KUnitMainTest(unittest.TestCase):
 					kunit.main(['parse', path])
 				self.assertIn(path, str(e.exception))
 
+	@mock.patch.object(stdout, 'print_with_timestamp')
+	def test_parse_skipped(self, output):
+		kunit.main(['parse', '--skipped', _test_data_path('test_skip_tests.log')])
+		output.assert_any_call(StrContains('example_skip_test'))
+		output.assert_any_call(StrContains('(this test should be skipped)'))
+		output.assert_any_call(StrContains('Ran 5 tests: passed: 4, skipped: 1'))
+		lines = '\n'.join(call[0][0] for call in output.call_args_list)
+		self.assertNotIn('example_simple_test', lines)
+		self.assertNotIn('string-stream-test', lines)
+
+	@mock.patch.object(stdout, 'print_with_timestamp')
+	def test_exec_skipped_nested(self, output):
+		self.linux_source_mock.run_kernel.return_value = [
+			'KTAP version 1', '1..2',
+			'    # Subtest: parameters', '    1..2',
+			'    ok 1 first_case', '    ok 2 unsupported # SKIP missing device',
+			'ok 1 parameters', 'not ok 2 other_failure']
+		for flags in [['--skipped'], ['--failed'], ['--failed', '--skipped']]:
+			with self.subTest(flags=flags):
+				output.reset_mock()
+				with self.assertRaises(SystemExit) as e:
+					kunit.main(['exec'] + flags)
+				self.assertEqual(e.exception.code, 1)
+				lines = '\n'.join(call[0][0] for call in output.call_args_list)
+				self.assertEqual('parameters' in lines, '--skipped' in flags)
+				self.assertEqual('unsupported' in lines, '--skipped' in flags)
+				self.assertEqual('(missing device)' in lines, '--skipped' in flags)
+				self.assertEqual('other_failure' in lines, '--failed' in flags)
+				self.assertNotIn('first_case', lines)
+				output.assert_any_call(StrContains('Ran 3 tests: passed: 1, failed: 1, skipped: 1'))
+
 	def test_config_passes_args_pass(self):
 		kunit.main(['config', '--build_dir=.kunit'])
 		self.assertEqual(self.linux_source_mock.build_reconfig.call_count, 1)
@@ -1014,7 +1045,8 @@ class KUnitMainTest(unittest.TestCase):
 		self.linux_source_mock.run_kernel.return_value = ['TAP version 14', 'init: random output'] + want
 
 		got = kunit._list_tests(self.linux_source_mock,
-				     kunit.KunitExecRequest(None, None, None, False, False, '.kunit', 300, 'suite*', '', None, None, 'suite', False, False, False))
+				     kunit.KunitExecRequest(None, None, None, False, False, False, '.kunit',
+							    300, 'suite*', '', None, None, 'suite', False, False, False))
 		self.assertEqual(got, want)
 		# Should respect the user's filter glob when listing tests.
 		self.linux_source_mock.run_kernel.assert_called_once_with(
@@ -1029,7 +1061,8 @@ class KUnitMainTest(unittest.TestCase):
 			'[    0.300000] suite2.test1']
 
 		got = kunit._list_tests(self.linux_source_mock,
-				     kunit.KunitExecRequest(None, None, None, False, False, '.kunit', 300, 'suite*', '', None, None, 'suite', False, False, False))
+				     kunit.KunitExecRequest(None, None, None, False, False, False, '.kunit',
+							    300, 'suite*', '', None, None, 'suite', False, False, False))
 		self.assertEqual(got, want)
 
 	def test_list_tests_executor_error(self):
@@ -1057,7 +1090,8 @@ class KUnitMainTest(unittest.TestCase):
 
 		# Should respect the user's filter glob when listing tests.
 		mock_tests.assert_called_once_with(mock.ANY,
-				     kunit.KunitExecRequest(None, None, None, False, False, '.kunit', 300, 'suite*.test*', '', None, None, 'suite', False, False, False))
+				     kunit.KunitExecRequest(None, None, None, False, False, False, '.kunit',
+							    300, 'suite*.test*', '', None, None, 'suite', False, False, False))
 		self.linux_source_mock.run_kernel.assert_has_calls([
 			mock.call(args=None, build_dir='.kunit', filter_glob='suite.test*', filter='', filter_action=None, timeout=300),
 			mock.call(args=None, build_dir='.kunit', filter_glob='suite2.test*', filter='', filter_action=None, timeout=300),
@@ -1070,7 +1104,8 @@ class KUnitMainTest(unittest.TestCase):
 
 		# Should respect the user's filter glob when listing tests.
 		mock_tests.assert_called_once_with(mock.ANY,
-				     kunit.KunitExecRequest(None, None, None, False, False, '.kunit', 300, 'suite*', '', None, None, 'test', False, False, False))
+				     kunit.KunitExecRequest(None, None, None, False, False, False, '.kunit',
+							    300, 'suite*', '', None, None, 'test', False, False, False))
 		self.linux_source_mock.run_kernel.assert_has_calls([
 			mock.call(args=None, build_dir='.kunit', filter_glob='suite.test1', filter='', filter_action=None, timeout=300),
 			mock.call(args=None, build_dir='.kunit', filter_glob='suite.test2', filter='', filter_action=None, timeout=300),
