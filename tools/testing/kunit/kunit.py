@@ -8,17 +8,21 @@
 # Author: Brendan Higgins <brendanhiggins@google.com>
 
 import argparse
+import bz2
+import gzip
+import lzma
 import os
 import re
 import shlex
 import sys
 import time
+import zlib
 
 assert sys.version_info >= (3, 7), "Python version is too old"
 
 from dataclasses import dataclass
 from enum import Enum, auto
-from typing import Iterable, List, Optional, Sequence, Tuple
+from typing import Iterable, List, Optional, Sequence, TextIO, Tuple
 
 import kunit_json
 import kunit_junit
@@ -53,6 +57,7 @@ class KunitParseRequest:
 	junit: Optional[str]
 	summary: bool
 	failed: bool
+	skipped: bool
 
 @dataclass
 class KunitExecRequest(KunitParseRequest):
@@ -262,15 +267,15 @@ def parse_tests(request: KunitParseRequest, metadata: kunit_json.Metadata, input
 		return KunitResult(KunitStatus.SUCCESS, parse_time), fake_test
 
 	default_printer = stdout
-	if request.summary or request.failed:
+	if request.summary or request.failed or request.skipped:
 		default_printer = null_printer
 
 	# Actually parse the test results.
 	test = kunit_parser.parse_run_tests(input_data, default_printer)
 	parse_time = time.time() - parse_start
 
-	if request.failed:
-		kunit_parser.print_test(test, request.failed, stdout)
+	if request.failed or request.skipped:
+		kunit_parser.print_test(test, request.failed, request.skipped, stdout)
 	kunit_parser.print_summary_line(test, stdout)
 
 	if request.json:
@@ -494,8 +499,12 @@ def add_parse_opts(parser: argparse.ArgumentParser) -> None:
 				'Does nothing if --raw_output is set.',
 			    action='store_true')
 	parser.add_argument('--failed',
-			    help='Prints only the failed parsed test results and summary line.'
-				'Does nothing if --raw_output is set.',
+			    help='Print failed and crashed tests and the summary line. '
+				'Can be combined with --skipped. Does nothing if --raw_output is set.',
+			    action='store_true')
+	parser.add_argument('--skipped',
+			    help='Print skipped tests, their reasons and the summary line. '
+				'Can be combined with --failed. Does nothing if --raw_output is set.',
 			    action='store_true')
 
 
@@ -535,6 +544,7 @@ def run_handler(cli_args: argparse.Namespace) -> None:
 					junit=cli_args.junit,
 					summary=cli_args.summary,
 					failed=cli_args.failed,
+					skipped=cli_args.skipped,
 					timeout=cli_args.timeout,
 					filter_glob=cli_args.filter_glob,
 					filter=cli_args.filter,
@@ -586,6 +596,7 @@ def exec_handler(cli_args: argparse.Namespace) -> None:
 					junit=cli_args.junit,
 					summary=cli_args.summary,
 					failed=cli_args.failed,
+					skipped=cli_args.skipped,
 					timeout=cli_args.timeout,
 					filter_glob=cli_args.filter_glob,
 					filter=cli_args.filter,
@@ -602,20 +613,36 @@ def exec_handler(cli_args: argparse.Namespace) -> None:
 		sys.exit(1)
 
 
+def _read_log(path: str) -> List[str]:
+	log: TextIO
+	try:
+		if path.endswith('.gz'):
+			log = gzip.open(path, 'rt', errors='backslashreplace')
+		elif path.endswith('.bz2'):
+			log = bz2.open(path, 'rt', errors='backslashreplace')
+		elif path.endswith('.xz'):
+			log = lzma.open(path, 'rt', errors='backslashreplace')
+		else:
+			log = open(path, errors='backslashreplace')
+		with log:
+			return log.read().splitlines()
+	except (OSError, EOFError, lzma.LZMAError, zlib.error) as e:
+		sys.exit(f'Could not read {path}: {e}')
+
 def parse_handler(cli_args: argparse.Namespace) -> None:
 	if cli_args.file is None:
 		sys.stdin.reconfigure(errors='backslashreplace')  # type: ignore
 		kunit_output = sys.stdin  # type: Iterable[str]
 	else:
-		with open(cli_args.file, 'r', errors='backslashreplace') as f:
-			kunit_output = f.read().splitlines()
+		kunit_output = _read_log(cli_args.file)
 	# We know nothing about how the result was created!
 	metadata = kunit_json.Metadata()
 	request = KunitParseRequest(raw_output=cli_args.raw_output,
 					json=cli_args.json,
 					junit=cli_args.junit,
 					summary=cli_args.summary,
-					failed=cli_args.failed)
+					failed=cli_args.failed,
+					skipped=cli_args.skipped)
 	result, _ = parse_tests(request, metadata, kunit_output)
 	if result.status != KunitStatus.SUCCESS:
 		sys.exit(1)
@@ -666,7 +693,7 @@ def main(argv: Sequence[str]) -> None:
 					    'and parses formatted results.')
 	add_parse_opts(parse_parser)
 	parse_parser.add_argument('file',
-				  help='Specifies the file to read results from.',
+				  help='Read results from a plain text, .gz, .bz2 or .xz file.',
 				  type=str, nargs='?', metavar='input_file')
 	add_completion_opts(parse_parser)
 
